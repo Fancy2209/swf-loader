@@ -25,7 +25,7 @@ import {
 } from '@awayjs/scene';
 
 import { Stage, BitmapImage2D, Image2DParser, TouchPoint, StageQuality, ContextGLProfile, ContextMode, StageManager } from '@awayjs/stage';
-import { ContainerNode, IContainer, PickGroup, RaycastPicker, View } from '@awayjs/view';
+import { ContainerNode, IContainer, Partition, PartitionNode, PickGroup, PickPool, RaycastPicker, View } from '@awayjs/view';
 import { DefaultRenderer, RenderGroup } from '@awayjs/renderer';
 
 import { MovieClipSoundsManager } from './factories/timelinesounds/MovieClipSoundsManager';
@@ -57,9 +57,11 @@ export class AVMStage extends EventDispatcher implements IAVMStage {
 
 	private _root: DisplayObjectContainer;
 	private _rootNode: ContainerNode;
+	private _partitionNode: PartitionNode;
+	private _partition: Partition;
 	private _renderer: DefaultRenderer;
 	private _view: View;
-	private _pickGroup: PickGroup;
+	private _pickPool: PickPool;
 	private _mousePicker: RaycastPicker;
 	private _mouseManager: MouseManager;
 	private _swfFile: SWFFile;
@@ -205,16 +207,20 @@ export class AVMStage extends EventDispatcher implements IAVMStage {
 		return this._root;
 	}
 
-	public get rootNode(): ContainerNode {
-		return this._rootNode;
+	public get partitionNode(): PartitionNode {
+		return this._partitionNode;
+	}
+
+	public getNode(container: IContainer): ContainerNode {
+		return this._partitionNode.getNode(container);
 	}
 
 	public get view(): View {
 		return this._view;
 	}
 
-	public get pickGroup(): PickGroup {
-		return this._pickGroup;
+	public get pickPool(): PickPool {
+		return this._pickPool;
 	}
 
 	public get mousePicker(): RaycastPicker {
@@ -279,16 +285,18 @@ export class AVMStage extends EventDispatcher implements IAVMStage {
 		//create the partition
 		this._view = new View(this._projection, null, false, ContextGLProfile.BASELINE, ContextMode.AUTO, true);
 		this._root = new DisplayObjectContainer();
-		this._rootNode = this._view.abstractions.getAbstraction<ContainerNode>(this._root);
+		this._partition = new Partition(this._root);
+		this._partitionNode = this._partition.getNode(this._root);
+		this._rootNode = this._partition.globalNode;
 
 		//create the pickers
-		this._pickGroup = PickGroup.getInstance();
-		this._mousePicker = this._pickGroup.getRaycastPicker(this._rootNode);
+		this._pickPool = PickGroup.getPool(this._view);
+		this._mousePicker = this._pickPool.getRaycastPicker(this._rootNode);
 		this._mousePicker.shapeFlag = true;
 		this._mouseManager = MouseManager.getInstance(this._view.stage);
 
 		//create the renderer
-		this._renderer = RenderGroup.getInstance(DefaultRenderer).abstractions.getAbstraction<DefaultRenderer>(this._rootNode);
+		this._renderer = RenderGroup.getInstance(DefaultRenderer).getRenderer<DefaultRenderer>(this._view, this._rootNode);
 		this._rendererStage = this._view.stage;
 		this._rendererStage.container.style.visibility = 'hidden';
 		this._rendererStage.container.style.zIndex = '7';
@@ -828,7 +836,7 @@ export class AVMStage extends EventDispatcher implements IAVMStage {
 
 	public unprojectPoint(point: Point, targetCoordinateSpace: IContainer): Point {
 
-		const localPosition = this._view.getNode(targetCoordinateSpace)
+		const localPosition = this._partitionNode.getNode(targetCoordinateSpace)
 			.getInverseMatrix3D()
 			.transformVector(this._view.unproject(point.x, point.y, 1000));
 
